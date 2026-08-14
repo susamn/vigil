@@ -136,8 +136,12 @@ lint: ## gofmt check + vet + staticcheck (if installed)
 .PHONY: tidy
 tidy: ## go mod tidy, and fail if it changed anything
 	@go mod tidy
-	@git diff --exit-code go.mod go.sum 2>/dev/null \
-	  || (echo "go.mod/go.sum changed — commit the result of 'make tidy'"; exit 1)
+	@status="$$(git status --porcelain -- go.mod go.sum)"; \
+	  if [ -n "$$status" ]; then \
+	    echo "go.mod/go.sum changed — commit the result of 'make tidy':"; \
+	    echo "$$status"; \
+	    exit 1; \
+	  fi
 
 .PHONY: schema-validate
 schema-validate: ## validate the JSON Schema and the example recipes against it
