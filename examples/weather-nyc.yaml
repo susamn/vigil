@@ -1,0 +1,58 @@
+# Reference recipe. Fetches current weather from weatherapi.com.
+#
+# This example exists because it found a real bug in the design: weatherapi.com
+# takes its API key as a QUERY PARAMETER, so the natural
+#
+#     curl 'https://api.weatherapi.com/v1/current.json?key=SECRET&q=NYC'
+#
+# would place the credential in argv, where /proc/<pid>/cmdline exposes it to
+# every user on the machine. See ADR-004.
+#
+# The fix is `curl --config -`, which reads the URL from stdin instead.
+
+apiVersion: vigil/v1
+kind: ExecRecipe
+
+metadata:
+  name: weather-nyc
+  description: Current weather for a city via weatherapi.com
+
+spec:
+  runAs: vigil-exec
+
+  params:
+    - name: city
+      type: string
+      default: "New York"
+      # Mandatory. This param lands inside a URL in the stdin template, where no
+      # shell protects it — a value of `NYC&key=attacker_key` would inject a
+      # query parameter. See ADR-013.
+      pattern: '^[A-Za-z ,.\-]{1,64}$'
+
+  secrets:
+    - ref: weatherapi/personal
+      field: api_key
+      as: WEATHER_KEY
+      inject: stdin
+
+  exec:
+    command: /usr/bin/curl
+    args: [--silent, --show-error, --fail, --config, "-"]
+    stdin: |
+      url = "https://api.weatherapi.com/v1/current.json?key=${secret:WEATHER_KEY}&q=${param:city}"
+    timeout: 15s
+
+  sandbox:
+    # This recipe needs egress, so it must say so — the default is `none`.
+    network: host
+    # ADVISORY ONLY. Not enforced: `network: host` grants full egress.
+    networkIntent:
+      - api.weatherapi.com:443
+    limits:
+      memory: 64Mi
+      pids: 16
+
+  output:
+    sinks: [buffer, file]
+    max_bytes: 256Ki
+    stderr: separate

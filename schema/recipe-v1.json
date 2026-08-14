@@ -1,0 +1,204 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/susamn/vigil/schema/recipe-v1.json",
+  "title": "vigil Recipe v1",
+  "description": "A pre-approved action that uses a credential. See docs/recipes.md. NOTE: this schema expresses the structural rules only. Semantic rules — every ${secret:NAME} resolves to a declared secret, every ${param:name} resolves to a declared param, patterns are not trivially permissive — are enforced by the Go validator and reported with the same rule ids.",
+
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind", "metadata", "spec"],
+
+  "properties": {
+    "apiVersion": { "const": "vigil/v1" },
+    "kind": {
+      "enum": ["ExecRecipe"],
+      "description": "HttpRecipe is planned; see docs/roadmap.md."
+    },
+
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "description"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "One line. Shown in the review summary — must be accurate."
+        },
+        "labels": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        }
+      }
+    },
+
+    "spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["exec"],
+      "properties": {
+
+        "runAs": {
+          "type": "string",
+          "pattern": "^[a-z_][a-z0-9_-]{0,31}$",
+          "default": "vigil-exec",
+          "description": "A fixed username. There is no 'invoker' value — see ADR-011. Anything other than vigil-exec is flagged prominently at review."
+        },
+
+        "params": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/param" }
+        },
+
+        "secrets": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/secretRef" }
+        },
+
+        "exec": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command", "timeout"],
+          "properties": {
+            "command": {
+              "type": "string",
+              "pattern": "^/[^\\s$]*$",
+              "not": { "pattern": "^/bin/(sh|bash|zsh|dash)$|^/usr/bin/(sh|bash|zsh|dash|env)$" },
+              "description": "Absolute path. No PATH lookup, no templating, no shell. rule: command-absolute, command-no-shell"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "not": { "pattern": "\\$\\{secret:" },
+                "description": "${param:...} and ${secretfile:...} allowed. ${secret:...} REJECTED — /proc/<pid>/cmdline is world-readable. See ADR-004. rule: secret-in-argv"
+              }
+            },
+            "env": {
+              "type": "object",
+              "additionalProperties": { "type": "string" },
+              "description": "Static, non-secret environment. Secrets arrive via spec.secrets[].inject."
+            },
+            "stdin": {
+              "type": "string",
+              "description": "Template. Both ${secret:...} and ${param:...} are permitted here."
+            },
+            "cwd": {
+              "type": "string",
+              "pattern": "^/",
+              "description": "Defaults to an empty tmpfs."
+            },
+            "timeout": { "$ref": "#/$defs/duration" }
+          }
+        },
+
+        "sandbox": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "network": {
+              "enum": ["none", "host"],
+              "default": "none",
+              "description": "ENFORCED via CLONE_NEWNET. 'none' is a namespace with only loopback — provably zero egress. Default is 'none' so a recipe that forgets to declare fails loudly. See ADR-006."
+            },
+            "networkIntent": {
+              "type": "array",
+              "items": { "type": "string", "pattern": "^[a-z0-9.-]+:[0-9]{1,5}$" },
+              "description": "ADVISORY — NOT ENFORCED. Documentation for the human reviewer. Must be rendered with that label everywhere it is displayed. See ADR-006."
+            },
+            "limits": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "memory": { "type": "string", "pattern": "^[0-9]+(Ki|Mi|Gi)$", "default": "128Mi" },
+                "pids": { "type": "integer", "minimum": 1, "maximum": 512, "default": 32 }
+              }
+            }
+          }
+        },
+
+        "output": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "sinks": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": { "enum": ["buffer", "file"] },
+              "default": ["buffer"],
+              "description": "'stream' is planned; see docs/roadmap.md for the chunk-boundary redaction gotcha."
+            },
+            "max_bytes": { "type": "string", "pattern": "^[0-9]+(Ki|Mi)$", "default": "1Mi" },
+            "stderr": { "enum": ["separate", "merge"], "default": "separate" }
+          }
+        }
+      }
+    }
+  },
+
+  "$defs": {
+    "duration": {
+      "type": "string",
+      "pattern": "^[0-9]+(ms|s|m)$",
+      "description": "e.g. 15s, 2m. Maximum 300s."
+    },
+
+    "param": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$" },
+        "type": { "enum": ["string", "integer", "boolean", "enum"] },
+        "required": { "type": "boolean", "default": false },
+        "default": {},
+        "pattern": { "type": "string", "minLength": 3 },
+        "min": { "type": "integer" },
+        "max": { "type": "integer" },
+        "values": { "type": "array", "minItems": 1, "items": { "type": "string" } }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "const": "string" } }, "required": ["type"] },
+          "then": {
+            "required": ["pattern"],
+            "description": "Mandatory. Params reach template contexts where no shell protects them — the pattern is the only defense. See ADR-013. rule: param-pattern-required"
+          }
+        },
+        {
+          "if": { "properties": { "type": { "const": "enum" } }, "required": ["type"] },
+          "then": { "required": ["values"] }
+        },
+        {
+          "if": { "properties": { "type": { "const": "integer" } }, "required": ["type"] },
+          "then": { "not": { "required": ["pattern"] } }
+        }
+      ]
+    },
+
+    "secretRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref", "field", "as", "inject"],
+      "properties": {
+        "ref": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*(/[a-z0-9][a-z0-9-]*)+$",
+          "description": "Namespaced vault path, e.g. weatherapi/personal"
+        },
+        "field": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$" },
+        "as": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]{0,63}$" },
+        "inject": {
+          "enum": ["env", "stdin", "file"],
+          "description": "env: environment variable, readable only by the recipe's uid. stdin: substituted into the stdin template, never touches disk or the process table. file: 0600 tmpfs file, path exposed as ${secretfile:NAME}, unlinked on exit. Never argv — see ADR-004."
+        }
+      }
+    }
+  }
+}
