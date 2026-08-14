@@ -1,0 +1,37 @@
+# build output
+/bin/
+/dist/
+*.test
+*.out
+
+# vault + local runtime state — must NEVER be committed
+*.vgl
+*.vgl.bak
+*.vgl.tmp
+/run/
+/.devdata/
+
+# real config; only the .example is tracked
+/config/*.toml
+!/config/*.example.toml
+
+# node / vite
+node_modules/
+/web/dist/
+/web/.vite/
+*.tsbuildinfo
+
+# playwright
+/web/test-results/
+/web/playwright-report/
+/web/blob-report/
+/web/.playwright/
+
+# editors, os
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# fuzz corpora are large; seeds live in testdata/
+/**/testdata/fuzz/

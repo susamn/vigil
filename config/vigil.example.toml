@@ -1,0 +1,25 @@
+# vigil daemon configuration — /etc/vigil/config.toml
+#
+# This file holds NO SECRETS. Everything sensitive lives in the encrypted vault,
+# including the wrapped data-encryption key. vigild runs without this file,
+# using the defaults shown below.
+#
+# Deliberately near-empty for now. See docs/architecture.md § 4.
+
+# [paths]
+# vault      = "/var/lib/vigil/vault.vgl"
+# audit_dir  = "/var/lib/vigil/audit"
+# socket_dir = "/run/vigil"
+# spawn_bin  = "/usr/libexec/vigil-spawn"
+
+# [exec]
+# user           = "vigil-exec"   # default runAs for recipes
+# cgroup_root    = "vigil.slice"
+# max_concurrent = 0              # 0 = NPROC
+# default_timeout = "30s"
+
+# [web]
+# port = 7845                     # loopback only; listener is off until a token is issued
+
+# [log]
+# level = "info"                  # debug | info | warn | error

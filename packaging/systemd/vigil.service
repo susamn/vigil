@@ -1,0 +1,51 @@
+[Unit]
+Description=vigil credential broker
+Documentation=https://github.com/susamn/vigil
+After=network.target
+RequiresMountsFor=/var/lib/vigil
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/vigild
+
+# vigild starts SEALED and stays that way until `sudo vigil unseal`.
+# It is therefore useless-but-healthy after a boot; that is intended.
+# See docs/architecture.md § 5.
+
+Restart=on-failure
+RestartSec=2s
+
+# --- secret hygiene (ADR-010) -------------------------------------------------
+# Never let the vault reach disk via a core dump, and never let it page to swap.
+# vigild also calls mlockall(2) and prctl(PR_SET_DUMPABLE, 0) itself; these are
+# belt and braces.
+LimitCORE=0
+MemoryDenyWriteExecute=yes
+
+# --- hardening ----------------------------------------------------------------
+# Deliberately NOT set, with reasons — do not "complete" this list without checking:
+#
+#   PrivateUsers      breaks setuid to vigil-exec
+#   ProtectKernelTunables=yes is fine, but RestrictNamespaces is NOT — vigil-spawn
+#                     needs CLONE_NEWNET / CLONE_NEWPID for the sandbox (ADR-006)
+#   NoNewPrivileges   safe for vigild itself, but must NOT propagate in a way that
+#                     blocks the spawner; left off until integration tests cover it
+#
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=no
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/vigil /run/vigil
+PrivateTmp=yes
+RestrictSUIDSGID=no
+RestrictRealtime=yes
+LockPersonality=yes
+
+# cgroups v2 delegation — vigild creates a per-invocation cgroup for each recipe
+# to apply memory and pid caps (docs/architecture.md § 9).
+Delegate=memory pids
+Slice=vigil.slice
+
+[Install]
+WantedBy=multi-user.target
